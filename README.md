@@ -58,7 +58,7 @@ flowchart TD
 * **Memory-Bounded Streaming (`50K` Chunks):** `src/etl_pipeline.py` streams cloud warehouse rows using `cursor.fetchmany(50_000)` and loads SQL Server via `pyodbc` `fast_executemany = True`, preventing memory spikes on `1.45M+` row backfills.
 * **Cross-Source ID Normalization:** Both scripts apply identical deterministic normalization (`strip`, `upper`, remove hyphens and spaces) to numeric National IDs and alphanumeric Passport IDs, eliminating silent join misses.
 * **Atomic Load & Post-Commit Archiving:** `src/respiratory_csv_etl.py` strips UTF-8 BOM headers (`utf-8-sig`), validates all 25 expected CSV columns before loading, executes `TRUNCATE` + chunked `INSERT` inside one transaction (`autocommit=False`), and moves pending CSV files to the timestamped archive directory only after `sql_conn.commit()` succeeds.
-* **Zero Row Fan-Out Reporting View:** `sql/vw_lab_report.sql` deduplicates `dbo.Staging_Respiratory_Lab` using `ROW_NUMBER() OVER (PARTITION BY NationalID ORDER BY CompletionDate DESC, ReceivedDate DESC, CreationDate DESC)` before left-joining to `dbo.Staging_Lab_Requisitions`, preserving exact 1:1 grain for Power BI aggregations.
+* **Zero Row Fan-Out Reporting View:** `SQL/vw_lab_report.sql` deduplicates `dbo.Staging_Respiratory_Lab` using `ROW_NUMBER() OVER (PARTITION BY NationalID ORDER BY CompletionDate DESC, ReceivedDate DESC, CreationDate DESC)` before left-joining to `dbo.Staging_Lab_Requisitions`, preserving exact 1:1 grain for Power BI aggregations.
 
 ## 4. Sanitized Verification Metrics
 
@@ -74,13 +74,20 @@ flowchart TD
 
 ```text
 Databricks-SQL-ETL-Pipeline/
-├── README.md
-├── .env.example
+├── .github/
+│   └── workflows/
+│       └── ci.yml                # Automated pytest CI on push/PR to main
+├── SQL/
+│   └── vw_lab_report.sql         # 1:1 ROW_NUMBER() deduplicated reporting view + QA check
 ├── src/
 │   ├── etl_pipeline.py           # Step 1: Databricks OAuth2 -> SQL Server (50K chunks)
 │   └── respiratory_csv_etl.py    # Step 2: Rolling CSV snapshot -> SQL Server + Archive
-└── sql/
-    └── vw_lab_report.sql         # 1:1 ROW_NUMBER() deduplicated reporting view + QA check
+├── tests/
+│   └── test_etl_helpers.py       # Unit tests for ID normalization, chunking, and archiving
+├── .env.example                  # Environment variable template (no real secrets)
+├── LICENSE                       # MIT License
+├── README.md
+└── requirements.txt              # Python runtime dependencies
 ```
 
 ## 6. Setup & Usage
@@ -89,13 +96,13 @@ Databricks-SQL-ETL-Pipeline/
 
 * Python 3.12+
 * Microsoft ODBC Driver 17 (or 18) for SQL Server
-* Packages: `pyodbc`, `databricks-sql-connector`, `requests`, `python-dotenv` (optional for local `.env` loading)
+* Install dependencies: `pip install -r requirements.txt`
 
 ### Configuration
 
 1. Copy `.env.example` to `.env` (never commit `.env` to version control).
 2. Populate your Databricks Service Principal, SQL Server ODBC connection string, and local CSV drop/archive paths.
-3. Deploy `sql/vw_lab_report.sql` to your target SQL Server database.
+3. Deploy `SQL/vw_lab_report.sql` to your target SQL Server database.
 
 ### Execution
 
@@ -105,4 +112,7 @@ python src/etl_pipeline.py 2025-01-01
 
 # Step 2: Load latest respiratory CSV snapshot and archive processed files
 python src/respiratory_csv_etl.py
+
+# Run unit tests
+pytest -v
 ```
